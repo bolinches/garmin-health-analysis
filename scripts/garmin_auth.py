@@ -10,11 +10,20 @@ Provides:
   - CLI: status/login  — command-line entry points
 """
 
+import email
+import html
+import imaplib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
+
+try:
+    import tomllib
+except ImportError:  # Python < 3.11
+    tomllib = None
 from pathlib import Path
 from datetime import datetime
 import argparse
@@ -80,6 +89,246 @@ def resolve_credentials(email=None, password=None):
     return email, password
 
 
+
+# -- Email MFA (2FA) -------------------------------------------------------
+# Garmin emails a one-time passcode ("Your Security Passcode") to the account
+# address when a fresh credential login is challenged. The code is read from
+# the mailbox over IMAP and returned to garminconnect's prompt_mfa callback,
+# so an unattended re-login does not need a human.
+#
+# This path only runs when the refresh token is dead or revoked. Normal token
+# renewal uses grant_type=refresh_token and never touches MFA, so this code is
+# dormant while the stored tokens stay alive.
+
+MFA_WAIT = 120                # seconds to poll for the passcode mail
+MFA_IMAP_HOST = "imap.example.com"
+MFA_IMAP_PORT = 993
+MFA_HIMALAYA_CONFIG = Path.home() / ".config" / "himalaya" / "config.toml"
+MFA_HIMALAYA_ACCOUNT = "personal"
+# Subject of the passcode mail, confirmed against a real message (UID 43341,
+# 11 Nov 2026). "New Sign-in to Your Account" and "Settings Have Been Changed"
+# also come from the same sender and carry no usable code, so the matcher
+# requires one of these phrases rather than matching the sender alone.
+MFA_SUBJECT_HINTS = ("security passcode", "one-time use code", "one-time code")
+MFA_SENDER_RE = re.compile(r"@([a-z0-9.-]*garmin\.com)", re.I)
+
+
+def _imap_credentials():
+    """Return (user, password) for the Garmin account mailbox, or (None, None).
+
+    Priority: env GARMIN_IMAP_USER / GARMIN_IMAP_PASSWORD, then the himalaya
+    config for the Garmin account address. Only the himalaya `imap` password is
+    used; the smtp password is never read.
+    """
+    user = os.getenv("GARMIN_IMAP_USER")
+    password = os.getenv("GARMIN_IMAP_PASSWORD")
+    if user and password:
+        return user, password
+
+    if not MFA_HIMALAYA_CONFIG.exists():
+        return None, None
+    try:
+        if tomllib is None:
+            return None, None
+        with open(MFA_HIMALAYA_CONFIG, "rb") as f:
+            cfg = tomllib.load(f)
+        acct = cfg["accounts"][MFA_HIMALAYA_ACCOUNT]
+        addr = acct.get("email")
+        user = user or acct.get("imap", {}).get("sasl", {}).get("plain", {}).get("username") or addr
+        password = password or acct.get("imap", {}).get("sasl", {}).get("plain", {}).get("password", {}).get("raw")
+        return user, password
+    except Exception as e:
+        print(f"WARNING: could not read IMAP credentials ({e})", file=sys.stderr)
+        return None, None
+
+
+def _visible_text(msg):
+    """Flatten a message to visible text.
+
+    Garmin's template is a single text/html part carrying a large <style>
+    block full of CSS numbers, so the styles and comments are stripped before
+    any digit matching. Without this, a plain 6-digit regex picks up CSS
+    fragments such as 000000 or font weights.
+    """
+    chunks = []
+    for part in msg.walk():
+        ctype = part.get_content_type()
+        if ctype not in ("text/plain", "text/html"):
+            continue
+        try:
+            body = part.get_payload(decode=True).decode(errors="replace")
+        except Exception:
+            continue
+        if ctype == "text/html":
+            body = re.sub(r"(?is)<(style|script|head)[^>]*>.*?</\1>", " ", body)
+            body = re.sub(r"(?is)<!--.*?-->", " ", body)
+            body = re.sub(r"(?s)<[^>]+>", " ", body)
+        chunks.append(html.unescape(re.sub(r"\s+", " ", body)))
+    return " ".join(chunks)
+
+
+def is_garmin_mfa_mail(msg):
+    """True when the message is a Garmin login passcode."""
+    sender = str(msg.get("From", ""))
+    m = MFA_SENDER_RE.search(sender)
+    if not m:
+        return False
+    subject = str(msg.get("Subject", "")).lower()
+    return any(hint in subject for hint in MFA_SUBJECT_HINTS)
+
+
+def _imap_connect(user, password):
+    M = imaplib.IMAP4_SSL(MFA_IMAP_HOST, MFA_IMAP_PORT)
+    M.login(user, password)
+    M.select("INBOX")
+    return M
+
+
+def mfa_baseline(user=None, password=None):
+    """Highest INBOX UID before the login attempt.
+
+    Any passcode mail at or below this UID predates the attempt and is ignored,
+    so a stale code from an earlier challenge is never submitted. Returns 0 when
+    the mailbox cannot be read; the poller then has no baseline and the first
+    matching mail it sees is treated as fresh.
+    """
+    if not user or not password:
+        user, password = _imap_credentials()
+    if not user or not password:
+        return 0
+    try:
+        M = _imap_connect(user, password)
+        try:
+            typ, data = M.uid("SEARCH", None, "ALL")
+            uids = data[0].split()
+            return max(int(u) for u in uids) if uids else 0
+        finally:
+            M.logout()
+    except Exception as e:
+        print(f"WARNING: MFA baseline unavailable ({e})", file=sys.stderr)
+        return 0
+
+
+def fetch_mfa_code(user=None, password=None, wait=MFA_WAIT, baseline=0):
+    """Poll for a NEW Garmin passcode, return the 6-digit code or None.
+
+    Server-side SEARCH is deliberately avoided: a multi-word subject argument
+    is rejected by this IMAP server (UID SEARCH: Unknown argument). The INBOX
+    UID list is fetched whole and filtered client-side instead, which also
+    makes the UID comparison for freshness trivial.
+
+    The consumed message is marked deleted and expunged (IMAP +FLAGS \\Deleted),
+    the same read-use-delete pattern used by the myAir login.
+    """
+    if not user or not password:
+        user, password = _imap_credentials()
+    if not user or not password:
+        raise RuntimeError(
+            "MFA required but no IMAP credentials: set GARMIN_IMAP_USER and "
+            "GARMIN_IMAP_PASSWORD, or add the account to the himalaya config"
+        )
+
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        try:
+            M = _imap_connect(user, password)
+            try:
+                typ, data = M.uid("SEARCH", None, "ALL")
+                uids = [int(u) for u in data[0].split()]
+                found = None
+                for uid in sorted(uids, reverse=True):
+                    if uid <= baseline:
+                        break
+                    typ, d = M.uid("FETCH", str(uid), "(BODY.PEEK[])")
+                    if not d or d[0] is None:
+                        continue
+                    msg = email.message_from_bytes(d[0][1])
+                    if not is_garmin_mfa_mail(msg):
+                        continue
+                    text = _visible_text(msg)
+                    codes = re.findall(r"\b(\d{6})\b", text)
+                    try:
+                        M.uid("STORE", str(uid), "+FLAGS", "\\Deleted")
+                    except Exception:
+                        pass
+                    if codes and found is None:
+                        found = codes[-1]
+                try:
+                    M.expunge()
+                except Exception:
+                    pass
+            finally:
+                M.logout()
+            if found:
+                return found
+        except Exception as e:
+            print(f"WARNING: MFA mail poll failed ({e})", file=sys.stderr)
+        time.sleep(3)
+    return None
+
+
+def delete_stale_mfa_mail(user=None, password=None):
+    """Delete leftover Garmin passcode mails in the INBOX.
+
+    Mirrors the myAir cleanup: fetch_mfa_code() returns as soon as it has a
+    code, so a duplicate or late resend would otherwise sit in the inbox
+    forever. Only Garmin passcode mail is touched; sign-in alerts and other
+    senders are left alone.
+    """
+    if not user or not password:
+        user, password = _imap_credentials()
+    if not user or not password:
+        return 0
+    removed = 0
+    try:
+        M = _imap_connect(user, password)
+        try:
+            # Narrow server-side. Fetching headers for the whole INBOX (24k+
+            # messages) makes this server abort mid-loop with
+            # "UID => FETCH failed: Internal error occurred", so the sweep did
+            # nothing and silently left passcodes behind. A FROM search returns
+            # a handful of UIDs and keeps the FETCH count bounded.
+            typ, data = M.uid("SEARCH", None, "FROM", '"garmin"')
+            candidates = data[0].split() if data and data[0] else []
+            for uid in candidates:
+                typ, d = M.uid("FETCH", uid, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])")
+                if not d or d[0] is None:
+                    continue
+                msg = email.message_from_bytes(d[0][1])
+                if not is_garmin_mfa_mail(msg):
+                    continue
+                try:
+                    M.uid("STORE", uid, "+FLAGS", "\\Deleted")
+                    removed += 1
+                except Exception:
+                    pass
+            try:
+                M.expunge()
+            except Exception:
+                pass
+        finally:
+            M.logout()
+    except Exception as e:
+        print(f"WARNING: MFA mail cleanup failed ({e})", file=sys.stderr)
+    return removed
+
+
+def prompt_mfa_from_email(baseline=None):
+    """prompt_mfa callback: return the emailed passcode, or raise."""
+    if baseline is None:
+        baseline = mfa_baseline()
+    print("MFA challenged by Garmin, waiting for the emailed passcode...",
+          file=sys.stderr)
+    code = fetch_mfa_code(baseline=baseline)
+    if not code:
+        raise RuntimeError(
+            f"No Garmin passcode arrived within {MFA_WAIT}s. "
+            "Check the mailbox, then re-run garmin_auth.py login."
+        )
+    print("Passcode received from mailbox.", file=sys.stderr)
+    return code
+
+
 # ── Token management ───────────────────────────────────────────────────────
 
 def _migrate_legacy_tokens():
@@ -135,7 +384,12 @@ def _do_login(email, password):
         TOKEN_DIR.mkdir(parents=True, exist_ok=True)
         tokenstore = str(TOKEN_DIR)
 
-        client = Garmin(email, password)
+        # Snapshot the mailbox BEFORE the login so only mail that arrives
+        # after the challenge can satisfy it. Garmin sends the passcode only
+        # when it decides to challenge, so this is a no-op on a clean login.
+        mfa_mark = mfa_baseline()
+        client = Garmin(email, password,
+                        prompt_mfa=lambda: prompt_mfa_from_email(mfa_mark))
         # skip_strategies lives on the inner Client, NOT on the Garmin object,
         # and only exists in garminconnect >= 0.3.6 (absent in 0.3.3).
         # Assigning it on the Garmin object is silently discarded.
@@ -181,6 +435,18 @@ def _do_login(email, password):
     except Exception as e:
         print(f"❌ Login error: {e}", file=sys.stderr)
         return False
+    finally:
+        # Sweep consumed/duplicate passcode mail on success AND failure: a
+        # resend that lands after the code was accepted, or a passcode from an
+        # abandoned attempt, would otherwise sit in the INBOX indefinitely.
+        # Only Garmin passcode mail is matched; sign-in alerts are untouched.
+        try:
+            swept = delete_stale_mfa_mail()
+            if swept:
+                print(f"🧹 Removed {swept} leftover Garmin passcode mail(s).",
+                      file=sys.stderr)
+        except Exception as e:
+            print(f"WARNING: passcode sweep failed ({e})", file=sys.stderr)
 
 
 def login(email, password):
