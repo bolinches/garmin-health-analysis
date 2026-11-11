@@ -1,5 +1,43 @@
 # Changelog
 
+## v1.6.2 (2026-11-11)
+
+### Email 2FA support on credential login
+
+Garmin two-factor was enabled on the account. Token renewal is untouched,
+it redeems a refresh token (`grant_type=refresh_token`) and never meets an
+MFA challenge. The recovery path was the problem: `garmin_auth.py` built
+`Garmin(email, password)` with no `prompt_mfa`, so any fresh login would
+have died with "MFA Required but no prompt_mfa mechanism supplied".
+
+Only email OTP is automatable here. SMS has no SIM, and an authenticator
+app keeps its seed inside the app.
+
+The challenge mail is `Your Security Passcode` from
+`alerts@account.garmin.com`, a 60 KB HTML-only part that is mostly CSS.
+Stripping tags alone yields fragments like `000000`, `173966`, `003152`
+that a naive six-digit regex accepts as codes, so the extractor removes
+`<style>`, `<script>`, `<head>` and comments first. Sibling mail from the
+same sender (`New Sign-in to Your Account`, `Settings Have Been Changed`)
+carries no code, so matching needs a subject hint, not just the domain.
+
+- `prompt_mfa` wired into the `Garmin()` constructor
+- IMAP credentials from `GARMIN_IMAP_USER` / `GARMIN_IMAP_PASSWORD`, else
+  the himalaya `personal` account (imap password only, never smtp)
+- UID baseline snapshotted before login, so a code from an earlier
+  challenge cannot be replayed into a new one
+- `MFA_WAIT = 120` seconds, polled every 3
+- read-use-delete: the consumed mail is marked `\Deleted` and expunged,
+  plus a sweep in a `finally` for resends and abandoned attempts
+
+The sweep narrows server-side with `UID SEARCH FROM "garmin"`. A header
+FETCH loop over the whole INBOX (24k+ messages) makes this server abort
+with `UID => FETCH failed: Internal error occurred`, and the first version
+of the sweep therefore deleted nothing while reporting success.
+
+Verified against a real credential login: challenge detected, passcode read
+from the mailbox, submitted, tokens written to disk.
+
 ## v1.6.1 (2026-10-17)
 
 ### Listing: distinguish the fork from upstream in the name and summary
