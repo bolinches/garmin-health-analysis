@@ -105,17 +105,17 @@ the Garmin app land there, and trips are `itemType="jetLagTrip"`, one item **per
 calendar day** of the trip.
 
 - Added `garmin_calendar.py` with subcommands:
-  - `calendar` — every item in the window
-  - `trips` — trip days, grouped into windows. **The only source for FUTURE trips**:
+  - `calendar`, every item in the window
+  - `trips`, trip days, grouped into windows. **The only source for FUTURE trips**:
     `get_stats().isJetLagDay` reports only days that have already happened, so the
     calendar is what makes pre-trip advice possible. `--with-names` labels past
     days from `get_stats().jetLagTripName` (one call per past day; names are not
     published for future days).
-  - `races` / `events` — races and booked events, **with title and URL**
-  - `nap` — recorded naps
-  - `summary` — counts by item type, plus future trip days
+  - `races` / `events`, races and booked events, **with title and URL**
+  - `nap`, recorded naps
+  - `summary`, counts by item type, plus future trip days
 - Item types observed: `activity`, `jetLagTrip`, `nap`, `userTimeChanged`
-  (timezone change — the flight-day tell), `weight`, `event`, `wellnessActivity`,
+  (timezone change, the flight-day tell), `weight`, `event`, `wellnessActivity`,
   `bloodpressure`.
 - Endpoint: `GET /calendar-service/year/{year}/month/{month-1}` (0-indexed month)
   via `get_scheduled_workouts(year, month)`.
@@ -145,11 +145,11 @@ python3 scripts/garmin_calendar.py summary --months-back 14 --months-fwd 4
 
 **NEW: Query individual activity details with per-second time-series and per-lap splits!**
 
-- Added `activity_splits` subcommand to `garmin_data.py` — get per-lap HR, speed, distance, power, cadence, elevation for any activity
-- Added `activity_detail` subcommand to `garmin_data.py` — get per-second time-series data with all metrics (HR, speed, distance, elevation, power, cadence, GPS coordinates, and more)
+- Added `activity_splits` subcommand to `garmin_data.py`, get per-lap HR, speed, distance, power, cadence, elevation for any activity
+- Added `activity_detail` subcommand to `garmin_data.py`, get per-second time-series data with all metrics (HR, speed, distance, elevation, power, cadence, GPS coordinates, and more)
   - `--metrics` flag to select specific metrics (e.g., `directHeartRate,directSpeed,sumDistance`)
   - `--sample-interval` flag to downsample output (e.g., `--sample-interval 30` for every 30 seconds)
-- Added `activity_id` field to `activities` output — makes it easy to query specific activity details
+- Added `activity_id` field to `activities` output, makes it easy to query specific activity details
 - Updated SKILL.md with new command documentation and question examples
 - 20+ available per-second metrics including: heart rate, speed, distance, elevation, power, cadence, GPS, grade-adjusted speed, vertical oscillation, ground contact time, stride length, vertical ratio, performance condition
 

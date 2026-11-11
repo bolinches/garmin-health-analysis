@@ -175,7 +175,7 @@ python3 scripts/garmin_data.py profile
 
 ### Activity Splits (per-lap data)
 
-Get lap-by-lap data for a specific activity — average/max HR, speed, distance, power, cadence per lap:
+Get lap-by-lap data for a specific activity, average/max HR, speed, distance, power, cadence per lap:
 
 ```bash
 # Get lap splits for an activity (use activities to find activity_id)
@@ -186,7 +186,7 @@ Returns per-lap: `lap_index`, `distance_meters`, `duration_seconds`, `average_sp
 
 ### Activity Detail (per-second time-series)
 
-Get second-by-second data for a specific activity — heart rate, speed, distance, elevation, power, cadence, and more:
+Get second-by-second data for a specific activity, heart rate, speed, distance, elevation, power, cadence, and more:
 
 ```bash
 # All metrics, every second (full resolution)
@@ -295,7 +295,7 @@ trip and is not gated.
 
 **Flight fields** (all six required, one entry per leg, so a connection is two):
 `originLocation`, `originTimezone`, `originTimestamp`, `destinationLocation`,
-`destinationTimezone`, `destinationTimestamp`. Garmin does **not** geocode —
+`destinationTimezone`, `destinationTimestamp`. Garmin does **not** geocode -
 give the location as free text and the UTC offset (`+02:00`, `-07:00`) for that
 date. Timestamps are **local time at that place, with no offset**.
 
@@ -455,12 +455,12 @@ When users ask for insights or want to understand their trends, use `references/
 
 ## References
 
-- `README.md` — fork overview, feature diff and install summary
-- `references/api.md` — Garmin Connect API details (unofficial)
-- `references/health_analysis.md` — Science-backed health data interpretation
-- [garminconnect library](https://github.com/cyberjunky/python-garminconnect) — Python API wrapper
-- [Garmin Connect](https://connect.garmin.com) — Official web interface
-- [This fork](https://github.com/bolinches/garmin-health-analysis) — source, issues
+- `README.md`, fork overview, feature diff and install summary
+- `references/api.md`, Garmin Connect API details (unofficial)
+- `references/health_analysis.md`, Science-backed health data interpretation
+- [garminconnect library](https://github.com/cyberjunky/python-garminconnect), Python API wrapper
+- [Garmin Connect](https://connect.garmin.com), Official web interface
+- [This fork](https://github.com/bolinches/garmin-health-analysis), source, issues
 
 ## Version Info
 
