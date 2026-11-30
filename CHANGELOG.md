@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.7.0 (2026-11-30)
+## v1.7.1 (2026-11-30)
 
 ### Health Snapshot support in `garmin_data.py`
 
@@ -19,6 +19,24 @@ returns, and the two are not comparable.
 Output is one entry per snapshot with the per-metric min, max and average flattened from
 `summaryTypeDataList`. An empty array means no snapshot was taken in the range, which is
 normal, rather than a failed query.
+
+### Persistence: `garmin.health_snapshot`
+
+Snapshots now land in the database so they can be trended, which was the point of the
+exercise. New table `garmin.health_snapshot` keyed on Garmin's own `snapshot_uuid`, with
+`store_health_snapshot()` and `query_health_snapshot()` in `scripts/health_db.py`.
+
+The nightly backfill (`backfill_garmin_all.py`) fetches snapshots inside `fetch_day()` and
+writes them in the parent loop. Two details that matter:
+
+- The Garmin client only exists inside `fetch_day()`, which runs in a subprocess. Placing
+  the write in the parent loop without the fetch fails with `name 'client' is not defined`,
+  and an `except: pass` hides it completely. The error is now printed.
+- `store_health_snapshot()` follows the `store_sleep()` COALESCE convention: passing None
+  keeps the stored value. Two writers can touch the same snapshot and neither erases the
+  other's columns.
+
+An empty snapshot result is normal and writes nothing.
 
 ## v1.6.2 (2026-11-11)
 
