@@ -22,6 +22,8 @@ metrics, time-based queries, and the calendar. This fork adds all of that.
 | Interactive HTML dashboards | no | yes |
 | Calendar: trips, races/events, naps, weigh-ins | no | yes |
 | Jet Lag Adviser trips: create / replace / delete | no | yes |
+| Health Snapshot fetch (on-demand 2-min resting recording) | no | yes |
+| Health Snapshot persistence (`garmin.health_snapshot`, one row per recording) | no | yes |
 
 ## Installation
 
