@@ -1,13 +1,15 @@
 # Changelog
 
-## v1.7.3 (2026-11-30)
+## v1.7.6 (2026-11-30)
 
 ### Security fix: Garmin MFA cleanup no longer expunges the whole mailbox
 
-Version numbering note: GitBucket `master` is the reference line, so this is 1.7.3.
-The Health Snapshot work was published to ClawHub as 2.0.0 but never committed at
-that number; the content is identical to the 1.7.2 tree plus the version string.
-That is also why 1.7.3 follows rather than 2.0.1.
+Version numbering note: the goal is one version number across GitBucket, GitHub and
+ClawHub. ClawHub had already used 1.7.3, 1.7.4, 1.7.5, 1.7.7 and 2.0.0 today while
+testing republishes of the same Health Snapshot content, so those numbers are burned
+there with different content attached. 1.7.6 is the first number available on all
+three, which is why this release is 1.7.6 and not 1.7.3. Nothing between 1.7.2 and
+1.7.6 exists in git history; those were ClawHub-only re-publishes.
 
 ClawHub's audit raised one finding that was correct, and this fixes it.
 Both MFA paths called a bare `M.expunge()` after flagging the Garmin passcode mail
