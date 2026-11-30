@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.7.1 (2026-11-30)
+## v1.7.2 (2026-11-30)
 
 ### Health Snapshot support in `garmin_data.py`
 
@@ -37,6 +37,18 @@ writes them in the parent loop. Two details that matter:
   other's columns.
 
 An empty snapshot result is normal and writes nothing.
+
+### `garmin_auth.py`: no deployment details in the source
+
+The MFA mailbox host was hardcoded to a private mail server, and the himalaya account
+name to a personal one. That is fine locally and wrong in a public repository, so both
+now come from the environment (`GARMIN_IMAP_HOST`, `GARMIN_IMAP_PORT`,
+`GARMIN_IMAP_USER`, `GARMIN_IMAP_PASSWORD`, `GARMIN_IMAP_ACCOUNT`) or a gitignored
+`.env.garmin`. With `GARMIN_IMAP_HOST` unset the unattended path raises a clear error
+instead of failing obscurely, and interactive login is unaffected.
+
+Found while preparing the public GitHub mirror, which is exactly when it needed to be
+found rather than after.
 
 ## v1.6.2 (2026-11-11)
 

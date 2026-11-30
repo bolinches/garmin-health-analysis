@@ -37,6 +37,26 @@ Destructive trip operations (`trip-delete`, `trip-update`) are **read-only by
 default**: they preview the change and exit 2, and only act when passed
 `--confirm-delete` / `--confirm-update`.
 
+### Optional: unattended re-login with email 2FA
+
+If Garmin challenges a fresh credential login with an emailed passcode and you want
+re-login to work without a human, point the script at the mailbox that receives it.
+Normal token renewal (`grant_type=refresh_token`) never touches MFA, so this is only
+needed when a stored token dies.
+
+Everything here is deployment-specific, so it lives in environment variables or a
+gitignored `.env.garmin` file beside the workspace root, never in the source:
+
+| Variable | Meaning |
+|---|---|
+| `GARMIN_IMAP_HOST` | IMAP server for the mailbox that receives the passcode |
+| `GARMIN_IMAP_PORT` | defaults to 993 |
+| `GARMIN_IMAP_USER` / `GARMIN_IMAP_PASSWORD` | explicit mailbox credentials |
+| `GARMIN_IMAP_ACCOUNT` | which himalaya account holds the Garmin address, if credentials come from himalaya |
+
+With `GARMIN_IMAP_HOST` unset, an interactive login still works and the unattended
+path raises a clear error rather than failing obscurely.
+
 Full setup guide in [SKILL.md](SKILL.md).
 
 ## What You Can Do

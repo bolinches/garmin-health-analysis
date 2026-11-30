@@ -101,10 +101,43 @@ def resolve_credentials(email=None, password=None):
 # dormant while the stored tokens stay alive.
 
 MFA_WAIT = 120                # seconds to poll for the passcode mail
-MFA_IMAP_HOST = "imap.example.com"
-MFA_IMAP_PORT = 993
+
+
+def _load_env_file(name=".env.garmin"):
+    """Load KEY=VALUE pairs from a gitignored env file beside the workspace root.
+
+    Deployment-specific values (mail host, credentials) belong in a local file
+    that is never committed, not in this script. Existing environment variables
+    win, so an operator can still override per-run.
+    """
+    here = Path(__file__).resolve()
+    for candidate in (here.parents[3] / name, Path.home() / name):
+        if not candidate.is_file():
+            continue
+        try:
+            for line in candidate.read_text().splitlines():
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, _, v = line.partition("=")
+                os.environ.setdefault(k.strip(), v.strip())
+        except OSError:
+            pass
+        break
+
+
+if not os.environ.get("GARMIN_IMAP_HOST"):
+    _load_env_file()
+
+# Mailbox to read the passcode from. Everything here is deployment-specific, so it
+# comes from the environment or the local himalaya config, never from this file.
+# A hardcoded personal mail host has no business in a public repository.
+MFA_IMAP_HOST = os.environ.get("GARMIN_IMAP_HOST", "")
+MFA_IMAP_PORT = int(os.environ.get("GARMIN_IMAP_PORT", "993"))
 MFA_HIMALAYA_CONFIG = Path.home() / ".config" / "himalaya" / "config.toml"
-MFA_HIMALAYA_ACCOUNT = "personal"
+# Which himalaya account holds the Garmin address. Defaults to "personal" only
+# because that is the common single-account layout; override with GARMIN_IMAP_ACCOUNT.
+MFA_HIMALAYA_ACCOUNT = os.environ.get("GARMIN_IMAP_ACCOUNT", "personal")
 # Subject of the passcode mail, confirmed against a real message (UID 43341,
 # 11 Nov 2026). "New Sign-in to Your Account" and "Settings Have Been Changed"
 # also come from the same sender and carry no usable code, so the matcher
@@ -178,6 +211,12 @@ def is_garmin_mfa_mail(msg):
 
 
 def _imap_connect(user, password):
+    if not MFA_IMAP_HOST:
+        raise RuntimeError(
+            "MFA mailbox not configured: set GARMIN_IMAP_HOST (and optionally "
+            "GARMIN_IMAP_PORT, GARMIN_IMAP_USER, GARMIN_IMAP_PASSWORD), or add the "
+            "address to the himalaya config. An interactive login still works "
+            "without it; only unattended re-login needs the mailbox.")
     M = imaplib.IMAP4_SSL(MFA_IMAP_HOST, MFA_IMAP_PORT)
     M.login(user, password)
     M.select("INBOX")
