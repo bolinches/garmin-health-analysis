@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.7.3 (2026-11-30)
+
+### Security fix: Garmin MFA cleanup no longer expunges the whole mailbox
+
+Version numbering note: GitBucket `master` is the reference line, so this is 1.7.3.
+The Health Snapshot work was published to ClawHub as 2.0.0 but never committed at
+that number; the content is identical to the 1.7.2 tree plus the version string.
+That is also why 1.7.3 follows rather than 2.0.1.
+
+ClawHub's audit raised one finding that was correct, and this fixes it.
+Both MFA paths called a bare `M.expunge()` after flagging the Garmin passcode mail
+with `\Deleted`. A bare EXPUNGE takes no argument because it does not address a
+specific message: it permanently removes every message in the mailbox already
+carrying `\Deleted`, from any sender, whether or not this skill ever touched it.
+
+So logging in to Garmin could destroy unrelated mail the user had merely marked
+for deletion. The blast radius had nothing to do with Garmin's passcode.
+
+Both call sites (`fetch_mfa_code`, `delete_stale_mfa_mail`) now collect the UIDs
+they flagged and remove them individually through `_expunge_uid()`, which uses
+RFC 4315 UID EXPUNGE where the server advertises UIDPLUS. Without UIDPLUS it
+removes the `\Deleted` flag instead of expunging, because leaving a stray
+passcode mail behind is recoverable and deleting someone else's mail is not.
+
+The per-connection UID list is also reset on each retry: a UID from a dropped
+connection means nothing on the next one, and expunging it there could address an
+unrelated message.
+
+Not a change in behaviour for the intended case. Exactly one Garmin passcode mail
+is still removed after use.
+
 ## v1.7.2 (2026-11-30)
 
 ### Health Snapshot support in `garmin_data.py`

@@ -248,6 +248,37 @@ def mfa_baseline(user=None, password=None):
         return 0
 
 
+def _expunge_uid(M, uid):
+    """Permanently remove exactly one message, identified by UID.
+
+    RFC 4315 (UIDPLUS) UID EXPUNGE is the correct primitive here. A bare
+    M.expunge() has no argument for a reason: it flushes the whole mailbox of
+    every message already carrying \\Deleted, including messages this function
+    never touched. Because deleting a Garmin passcode is a side effect of an
+    unrelated action (logging in), a blanket expunge turns "read my passcode"
+    into "permanently delete whatever else was pending deletion".
+
+    If the server does not advertise UIDPLUS, fall back to a scoped delete:
+    remove the flag and leave the message flagged rather than gamble. Leaving
+    a stray Garmin mail behind is recoverable; destroying a user's unrelated
+    mail is not. Returns True when the message was actually expunged.
+    """
+    try:
+        typ, _ = M.capability()
+        caps = typ if isinstance(typ, (bytes, bytearray)) else b""
+        if b"UIDPLUS" in caps.upper():
+            M.uid("EXPUNGE", str(uid))
+            return True
+    except Exception:
+        pass
+    # No UIDPLUS: unflag instead of risking a mailbox-wide purge.
+    try:
+        M.uid("STORE", str(uid), "-FLAGS", "\\Deleted")
+    except Exception:
+        pass
+    return False
+
+
 def fetch_mfa_code(user=None, password=None, wait=MFA_WAIT, baseline=0):
     """Poll for a NEW Garmin passcode, return the 6-digit code or None.
 
@@ -256,8 +287,16 @@ def fetch_mfa_code(user=None, password=None, wait=MFA_WAIT, baseline=0):
     UID list is fetched whole and filtered client-side instead, which also
     makes the UID comparison for freshness trivial.
 
-    The consumed message is marked deleted and expunged (IMAP +FLAGS \\Deleted),
-    the same read-use-delete pattern used by the myAir login.
+    The consumed Garmin passcode mail is marked deleted and expunged (IMAP
+    +FLAGS \\Deleted then UID EXPUNGE), the same read-use-delete pattern used by
+    the myAir login.
+
+    Expunging by UID rather than a bare mailbox-wide EXPUNGE is deliberate.
+    A bare M.expunge() permanently purges EVERY message in the mailbox already
+    flagged \\Deleted, regardless of sender, so an unrelated message the user
+    had merely marked for deletion would be destroyed as a side effect of a
+    Garmin login. UID EXPUNGE (RFC 4315) removes only the message named. See
+    _expunge_uid() for the fallback when the server lacks UIDPLUS.
     """
     if not user or not password:
         user, password = _imap_credentials()
@@ -275,6 +314,10 @@ def fetch_mfa_code(user=None, password=None, wait=MFA_WAIT, baseline=0):
                 typ, data = M.uid("SEARCH", None, "ALL")
                 uids = [int(u) for u in data[0].split()]
                 found = None
+                # Per-connection: a UID from a dropped connection is meaningless
+                # on the next one, and expunging it there could hit an unrelated
+                # message.
+                touched = []
                 for uid in sorted(uids, reverse=True):
                     if uid <= baseline:
                         break
@@ -288,14 +331,13 @@ def fetch_mfa_code(user=None, password=None, wait=MFA_WAIT, baseline=0):
                     codes = re.findall(r"\b(\d{6})\b", text)
                     try:
                         M.uid("STORE", str(uid), "+FLAGS", "\\Deleted")
+                        touched.append(uid)
                     except Exception:
                         pass
                     if codes and found is None:
                         found = codes[-1]
-                try:
-                    M.expunge()
-                except Exception:
-                    pass
+                for uid in touched:
+                    _expunge_uid(M, uid)
             finally:
                 M.logout()
             if found:
@@ -319,6 +361,7 @@ def delete_stale_mfa_mail(user=None, password=None):
     if not user or not password:
         return 0
     removed = 0
+    touched = []
     try:
         M = _imap_connect(user, password)
         try:
@@ -339,12 +382,11 @@ def delete_stale_mfa_mail(user=None, password=None):
                 try:
                     M.uid("STORE", uid, "+FLAGS", "\\Deleted")
                     removed += 1
+                    touched.append(uid)
                 except Exception:
                     pass
-            try:
-                M.expunge()
-            except Exception:
-                pass
+            for uid in touched:
+                _expunge_uid(M, uid)
         finally:
             M.logout()
     except Exception as e:
