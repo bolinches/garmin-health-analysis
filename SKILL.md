@@ -1,7 +1,7 @@
 ---
 name: garmin-health-analysis
 description: Actively maintained fork of eversonl's original, which stopped at 1.2.2. Adds the Garmin calendar (races, events, naps, weigh-ins), Jet Lag Adviser trips (create, replace, delete, confirmation-gated), and ten extra metric tables (training status, fitness age, intensity minutes, morning readiness, hydration, hill score, calories, lactate threshold, training load balance). Talk to your Garmin data naturally, about sleep, HRV, Body Battery, or your heart rate at any time. Downloads FIT/GPX, generates interactive dashboards.
-version: 1.6.2
+version: 1.7.0
 author: EversonL, bolinches
 homepage: https://github.com/bolinches/garmin-health-analysis
 metadata: {"clawdbot":{"emoji":"⌚","requires":{"env":["GARMIN_EMAIL","GARMIN_PASSWORD"]},"install":[{"id":"garminconnect","kind":"python","package":"garminconnect>=0.3.18","label":"Install garminconnect (pip)"},{"id":"fitparse","kind":"python","package":"fitparse","label":"Install fitparse (pip)"},{"id":"gpxpy","kind":"python","package":"gpxpy","label":"Install gpxpy (pip)"}]}}
@@ -169,9 +169,32 @@ python3 scripts/garmin_data.py summary --days 7
 # Custom date range
 python3 scripts/garmin_data.py sleep --start 2026-01-01 --end 2026-01-15
 
+# Health Snapshots (on-demand 2-minute resting recordings)
+python3 scripts/garmin_data.py snapshot --days 7
+
 # User profile
 python3 scripts/garmin_data.py profile
 ```
+
+### Health Snapshot
+
+A Health Snapshot is a short, on-demand recording taken from the watch, usually two
+minutes, capturing several metrics at once from a resting state. It is not the same
+object as the overnight metrics: it answers "what was my body doing at this moment",
+where sleep and HRV answer "what happened overnight".
+
+```bash
+python3 scripts/garmin_data.py snapshot --start 2026-11-01 --end 2026-11-30
+```
+
+Returns one entry per snapshot with `date`, `name`, `uuid`, `start_local`, `end_local`,
+and a `metrics` object keyed by metric: `heart_rate`, `respiration`, `stress`, `spo2`,
+`rmssd_hrv`, `sdrr_hrv`. Each carries `min`, `max`, `avg`.
+
+Snapshots only exist when taken by hand on the watch. An empty array means none were
+recorded in the range, not that the query failed. HRV in a snapshot is a point-in-time
+RMSSD and SDRR and is not comparable to the overnight `hrv` metric, which is a full-night
+average.
 
 ### Activity Splits (per-lap data)
 
@@ -359,6 +382,7 @@ Charts open automatically in the default browser. They use Chart.js with a moder
 | "Show me my heart rate during my run" | `garmin_data.py activity_detail --activity-id ID --metrics directHeartRate,directSpeed --sample-interval 30` |
 | "What were my lap splits?" | `garmin_data.py activity_splits --activity-id ID`, report per-lap HR + pace |
 | "How did my pace change over the run?" | `garmin_data.py activity_detail --activity-id ID --metrics directSpeed,sumDistance --sample-interval 60` |
+| "Show my health snapshots" | `garmin_data.py snapshot --days 30` |
 | "What trips do I have coming up?" | `garmin_calendar.py trips --months-fwd 6`, report future windows |
 | "What races have I run?" | `garmin_calendar.py races --months-back 24`, list titles + dates |
 | "When was I last away?" | `garmin_calendar.py trips --months-back 6 --with-names`, name the windows |
@@ -466,7 +490,7 @@ When users ask for insights or want to understand their trends, use `references/
 
 - **Created**: 2026-01-25
 - **Authors**: EversonL (original), bolinches (fork and extensions)
-- **Version**: 1.6.2
+- **Version**: 1.7.0
 - **Dependencies**: garminconnect (>=0.3.18), curl_cffi, fitparse, gpxpy
 - **License**: Apache 2.0
 - **Trip API**: requires `garminconnect >= 0.3.18` (Jet Lag Adviser trips; that

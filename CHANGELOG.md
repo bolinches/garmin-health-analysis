@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.7.0 (2026-11-30)
+
+### Health Snapshot support in `garmin_data.py`
+
+Adds `snapshot` as a data type. Health Snapshots are short on-demand recordings taken
+from the watch, typically two minutes, capturing heart rate, respiration, stress, SpO2
+and HRV together from a resting state. The Garmin library has exposed
+`get_health_snapshots_range` all along but nothing in this skill called it, so the data
+was reachable only by writing a throwaway script against the API.
+
+Why it is a separate data type rather than part of `sleep` or `hrv`: a snapshot answers
+"what was my body doing at this moment". The overnight metrics answer "what happened
+last night". They are different measurements and averaging them together would be wrong.
+Snapshot HRV is a point-in-time RMSSD and SDRR, not the full-night average that `hrv`
+returns, and the two are not comparable.
+
+Output is one entry per snapshot with the per-metric min, max and average flattened from
+`summaryTypeDataList`. An empty array means no snapshot was taken in the range, which is
+normal, rather than a failed query.
+
 ## v1.6.2 (2026-11-11)
 
 ### Email 2FA support on credential login
