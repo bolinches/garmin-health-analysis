@@ -1,5 +1,52 @@
 # Changelog
 
+## v2.0.6 (2026-12-01)
+
+### Four findings from the 2.0.5 audit, three of them real
+
+The audit of 2.0.5 dropped to 6 High / 1 Medium and named its concerns precisely
+enough to act on. Taking them in order.
+
+**Mailbox credentials were discovered, not granted.** `_imap_credentials()` fell back to
+reading the himalaya config and pulling the IMAP password out of it. Those credentials
+were configured so himalaya could read mail; they were never permission for this skill
+to log into the same mailbox. That fallback now requires `GARMIN_IMAP_ALLOW_HIMALAYA=1`.
+Without it, only the explicitly supplied `GARMIN_IMAP_USER` / `GARMIN_IMAP_PASSWORD` are
+used. Opt-in beats inferred consent.
+
+**The poller fetched whole messages before checking what they were.** For every UID
+above the baseline it did `BODY.PEEK[]`, parsed the full message, and only then asked
+whether it was a Garmin passcode. On a busy inbox that pulled unrelated mail into the
+process for no reason. It now fetches `HEADER.FIELDS (FROM SUBJECT)` first and only
+retrieves the body of messages that actually match. Same result, a fraction of the
+exposure.
+
+**A missing baseline meant "scan everything".** `mfa_baseline()` returned `0` when the
+mailbox could not be read, and `0` is also a valid baseline meaning "from the
+beginning", so a failure silently became a full-mailbox scan and the first old Garmin
+mail could be submitted as a fresh passcode. It now returns `None` on failure, and
+`fetch_mfa_code()` raises rather than treating absence as zero. The post-challenge
+fallback that tried to establish a baseline late was also removed: by then the passcode
+is already in the inbox, so a baseline taken at that point would exclude the very
+message it was looking for.
+
+**The manifest did not mention the mailbox at all.** The `description` advertised Garmin
+health data and said nothing about IMAP, so a reader comparing the summary with the
+behaviour saw undisclosed access, which is exactly what it was. The description now
+states that re-login can read a Garmin passcode from a mailbox and remove that one
+message, that this is off unless configured, and that `GARMIN_MFA_MODE=off` disables
+mailbox access entirely.
+
+**Documentation fixes.** `SKILL.md` still told users to run `cp config.example.json
+config.json` and edit it with their password, despite 2.0.3 removing that loader. Anyone
+following the instructions would have recreated the exact file whose commit caused the
+leak, and it did it in the repository tree. Removed, and the credential priority list
+now says plainly that a `config.json` in the skill directory is deliberately not read.
+
+The Privacy Note also now says that fetching health data writes it to disk persistently,
+which the previous note did not. Sleep, HR, HRV, stress and activity records are
+personal health information, and a cache is not a temporary copy.
+
 ## v2.0.5 (2026-12-01)
 
 ### Documentation: the calendar and trip sections were repetitive

@@ -72,6 +72,7 @@ file beside the workspace root, never in the source:
 | `GARMIN_IMAP_PORT` | defaults to 993 |
 | `GARMIN_IMAP_USER` / `GARMIN_IMAP_PASSWORD` | explicit mailbox credentials |
 | `GARMIN_IMAP_ACCOUNT` | which himalaya account holds the Garmin address, if credentials come from himalaya |
+| `GARMIN_IMAP_ALLOW_HIMALAYA` | set to `1` to permit reading mail credentials out of your himalaya config. Off by default: those credentials were configured for himalaya, not for this skill. |
 
 With `GARMIN_MFA_MODE=off`, or with no mailbox configured, the skill never opens a
 mailbox at all. When the mailbox is in use, exactly one message is removed after its code

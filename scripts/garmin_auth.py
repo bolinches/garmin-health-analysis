@@ -185,15 +185,27 @@ MFA_SENDER_RE = re.compile(r"@([a-z0-9.-]*garmin\.com)", re.I)
 def _imap_credentials():
     """Return (user, password) for the Garmin account mailbox, or (None, None).
 
-    Priority: env GARMIN_IMAP_USER / GARMIN_IMAP_PASSWORD, then the himalaya
-    config for the Garmin account address. Only the himalaya `imap` password is
-    used; the smtp password is never read.
+    Priority: env GARMIN_IMAP_USER / GARMIN_IMAP_PASSWORD, then, ONLY when
+    GARMIN_IMAP_ALLOW_HIMALAYA is set truthy, the himalaya config for the Garmin
+    account address. Only the himalaya `imap` password is used; the smtp password
+    is never read.
+
+    The himalaya fallback is opt-in because it reuses credentials the user
+    configured for an entirely different program. Discovering them silently would
+    be a boundary crossing the user never agreed to.
     """
     user = os.getenv("GARMIN_IMAP_USER")
     password = os.getenv("GARMIN_IMAP_PASSWORD")
     if user and password:
         return user, password
 
+    # Reusing credentials from an unrelated mail client config is a privacy
+    # boundary crossing: the user configured himalaya for their own mail, not to
+    # authorise this skill to log into that mailbox. So it is opt-in, and the
+    # env vars above are the documented path. Set
+    # GARMIN_IMAP_ALLOW_HIMALAYA=1 to permit the fallback.
+    if os.environ.get("GARMIN_IMAP_ALLOW_HIMALAYA", "").strip() not in ("1", "true", "yes"):
+        return None, None
     if not MFA_HIMALAYA_CONFIG.exists():
         return None, None
     try:
@@ -263,14 +275,17 @@ def mfa_baseline(user=None, password=None):
     """Highest INBOX UID before the login attempt.
 
     Any passcode mail at or below this UID predates the attempt and is ignored,
-    so a stale code from an earlier challenge is never submitted. Returns 0 when
-    the mailbox cannot be read; the poller then has no baseline and the first
-    matching mail it sees is treated as fresh.
+    so a stale code from an earlier challenge is never submitted.
+
+    Returns None, NOT 0, when the mailbox cannot be read. The distinction
+    matters: 0 is a valid baseline meaning "scan everything from the beginning",
+    which would pull the whole inbox into the poller. None means "no baseline",
+    and the poller refuses to run rather than falling back to the entire mailbox.
     """
     if not user or not password:
         user, password = _imap_credentials()
     if not user or not password:
-        return 0
+        return None
     try:
         M = _imap_connect(user, password)
         try:
@@ -281,7 +296,7 @@ def mfa_baseline(user=None, password=None):
             M.logout()
     except Exception as e:
         print(f"WARNING: MFA baseline unavailable ({e})", file=sys.stderr)
-        return 0
+        return None
 
 
 def _expunge_uid(M, uid):
@@ -315,7 +330,7 @@ def _expunge_uid(M, uid):
     return False
 
 
-def fetch_mfa_code(user=None, password=None, wait=MFA_WAIT, baseline=0):
+def fetch_mfa_code(user=None, password=None, wait=MFA_WAIT, baseline=None):
     """Poll for a NEW Garmin passcode, return the 6-digit code or None.
 
     Server-side SEARCH is deliberately avoided: a multi-word subject argument
@@ -342,6 +357,17 @@ def fetch_mfa_code(user=None, password=None, wait=MFA_WAIT, baseline=0):
             "GARMIN_IMAP_PASSWORD, or add the account to the himalaya config"
         )
 
+    # No baseline means we cannot tell a fresh passcode from a year-old one, so
+    # polling would sweep the whole inbox and treat the first Garmin mail it
+    # finds as the answer. Refuse instead. The caller is expected to take the
+    # baseline BEFORE triggering the challenge.
+    if baseline is None:
+        raise RuntimeError(
+            "Refusing to poll the mailbox without a UID baseline: without one a "
+            "stale passcode could be submitted, and every message in the window "
+            "would be read. Establish the baseline before the login attempt."
+        )
+
     deadline = time.time() + wait
     while time.time() < deadline:
         try:
@@ -357,12 +383,24 @@ def fetch_mfa_code(user=None, password=None, wait=MFA_WAIT, baseline=0):
                 for uid in sorted(uids, reverse=True):
                     if uid <= baseline:
                         break
+                    # HEADERS FIRST, body only if it matches. Fetching the full
+                    # message before checking the sender pulled every unrelated
+                    # mail in the window into this process, which is both wasteful
+                    # and a needless exposure of someone's inbox to a health
+                    # script. The headers cost one round trip; the body costs the
+                    # whole message.
+                    typ, d = M.uid("FETCH", str(uid),
+                                   "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])")
+                    if not d or d[0] is None:
+                        continue
+                    head = email.message_from_bytes(d[0][1])
+                    if not is_garmin_mfa_mail(head):
+                        continue
+                    # It IS a Garmin passcode mail, so now fetch it in full.
                     typ, d = M.uid("FETCH", str(uid), "(BODY.PEEK[])")
                     if not d or d[0] is None:
                         continue
                     msg = email.message_from_bytes(d[0][1])
-                    if not is_garmin_mfa_mail(msg):
-                        continue
                     text = _visible_text(msg)
                     codes = re.findall(r"\b(\d{6})\b", text)
                     try:
@@ -461,8 +499,19 @@ def prompt_mfa(baseline=None):
     if mode in ("auto", "email"):
         user, password = _imap_credentials()
         if user and password:
+            # Do NOT try to establish a baseline here. By this point Garmin has
+            # already sent the passcode, so a baseline taken now would sit above
+            # the message we are looking for and exclude it, and a baseline of 0
+            # would mean scanning the entire inbox. Neither is acceptable, so a
+            # missing baseline is a hard failure with an explanation.
             if baseline is None:
-                baseline = mfa_baseline()
+                raise RuntimeError(
+                    "MFA challenged, but no mailbox baseline could be established "
+                    "before the login attempt, so a fresh passcode cannot be "
+                    "distinguished from an old one. Check that the mailbox is "
+                    "reachable, then re-run. Alternatively export GARMIN_MFA_CODE "
+                    "with a code from the challenge."
+                )
             print("MFA challenged by Garmin, waiting for the emailed passcode...",
                   file=sys.stderr)
             code = fetch_mfa_code(baseline=baseline)

@@ -1,7 +1,7 @@
 ---
 name: garmin-health-analysis
-description: Actively maintained fork of eversonl's original, which stopped at 1.2.2. Adds the Garmin calendar (races, events, naps, weigh-ins), Jet Lag Adviser trips (create, replace, delete, confirmation-gated), and ten extra metric tables (training status, fitness age, intensity minutes, morning readiness, hydration, hill score, calories, lactate threshold, training load balance). Talk to your Garmin data naturally, about sleep, HRV, Body Battery, or your heart rate at any time. Downloads FIT/GPX, generates interactive dashboards.
-version: 2.0.5
+description: Actively maintained fork of eversonl's original, which stopped at 1.2.2. Adds the Garmin calendar (races, events, naps, weigh-ins), Jet Lag Adviser trips (create, replace, delete, confirmation-gated), and ten extra metric tables (training status, fitness age, intensity minutes, morning readiness, hydration, hill score, calories, lactate threshold, training load balance). Talk to your Garmin data naturally, about sleep, HRV, Body Battery, or your heart rate at any time. Downloads FIT/GPX, generates interactive dashboards. Optional unattended re-login can read a Garmin passcode from your mailbox over IMAP, and removes that one message afterwards; this is off unless you configure it, and GARMIN_MFA_MODE=off disables all mailbox access.
+version: 2.0.6
 author: EversonL, bolinches
 homepage: https://github.com/bolinches/garmin-health-analysis
 metadata: {"clawdbot":{"emoji":"⌚","requires":{"env":["GARMIN_EMAIL","GARMIN_PASSWORD"]},"install":[{"id":"garminconnect","kind":"python","package":"garminconnect>=0.3.18","label":"Install garminconnect (pip)"},{"id":"fitparse","kind":"python","package":"fitparse","label":"Install fitparse (pip)"},{"id":"gpxpy","kind":"python","package":"gpxpy","label":"Install gpxpy (pip)"}]}}
@@ -88,27 +88,7 @@ Add credentials to `~/.openclaw/openclaw.json`:
 
 **Tip**: You can also set these through the OpenClaw UI in the Skills settings panel.
 
-#### Option B: Local Config File
-
-Create a config file in the skill directory:
-
-```bash
-cd ~/.openclaw/workspace/skills/garmin-health-analysis
-cp config.example.json config.json
-# Edit config.json and add your email and password
-```
-
-**config.json:**
-```json
-{
-  "email": "your-email@example.com",
-  "password": "your-password"
-}
-```
-
-**Note**: `config.json` is gitignored to keep your credentials secure.
-
-#### Option C: Command Line
+### Option C: Command Line
 
 Pass credentials directly when authenticating:
 ```bash
@@ -127,9 +107,13 @@ python3 scripts/garmin_auth.py login
 
 This uses credentials from (in priority order):
 1. Command line arguments (`--email`, `--password`)
-2. Local config file (`config.json`)
-3. Environment variables (`GARMIN_EMAIL`, `GARMIN_PASSWORD`)
-4. OpenClaw config (`skills.entries.garmin-health-analysis.env`)
+2. Environment variables (`GARMIN_EMAIL`, `GARMIN_PASSWORD`), typically from a
+   gitignored `.env.garmin`, or OpenClaw config
+   (`skills.entries.garmin-health-analysis.env`)
+
+A `config.json` in the skill directory is **deliberately not read**. Credentials
+never belong in the repository tree: one was committed by mistake in 2026 and the
+loader was removed in 2.0.3 so it cannot happen again.
 
 Session tokens are stored in `~/.openclaw/garmin/` and auto-refresh on subsequent calls.
 
@@ -452,11 +436,26 @@ When users ask for insights or want to understand their trends, use `references/
 ## Privacy Note
 
 - Credentials are stored locally in `~/.openclaw/garmin/` (tokenstore directory)
-- Session tokens auto-refresh; if they expire, the module falls back to credentials from config/env
+- Session tokens auto-refresh; if they expire, the module falls back to credentials from env
 - Legacy tokens from `~/.garminconnect/` are automatically migrated on first use
 - Rate-limited? The auth module retries once after 30s and tells you what to do
 - No data is sent anywhere except to Garmin's official servers
 - You can revoke access anytime by deleting the `~/.openclaw/garmin/` directory
+
+**Health data persists on disk once you fetch it.** This skill's output is written to
+your database, your shell scrollback, or whatever file you redirect it into, and none
+of that is temporary. Sleep, heart-rate, HRV, stress, Body Battery and activity records
+are personal health information. A cached copy is not a copy you can forget about:
+
+- Redirect output deliberately. Prefer a path you can find again over an ad-hoc file.
+- Treat the tokenstore and any exported health data as sensitive: file permissions
+  matter, and backups inherit whatever they contain.
+- Deleting the record in Garmin Connect does not delete the local copy.
+- If the machine is shared, or if its backups go somewhere you do not control, that is
+  where this data ends up too.
+
+There is no privacy-preserving mode here. The point of the skill is durable health
+data; the trade is that the data is durable.
 
 ## Comparison: Garmin vs Whoop
 
