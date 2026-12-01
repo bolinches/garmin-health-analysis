@@ -42,8 +42,7 @@ echo "✅ Installation complete!"
 echo
 echo "Next steps:"
 echo "  1. Add your Garmin credentials as environment variables:"
-echo "     - GARMIN_EMAIL and GARMIN_PASSWORD, preferably in a gitignored .env file"
-echo "       outside the repository, or"
+echo "     - GARMIN_EMAIL and GARMIN_PASSWORD in the environment, or"
 echo "     - the OpenClaw skills config for this skill"
 echo "     Do not create a config.json in this directory: it is not read."
 echo

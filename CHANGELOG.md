@@ -1,5 +1,46 @@
 # Changelog
 
+## v2.0.8 (2026-12-01)
+
+### The passcode sweep was deleting historical mail, and a docstring lied
+
+The audit of 2.0.7 went to 10 findings, up from 8, and two of the new ones were right.
+
+**The cleanup walked the whole INBOX.** `delete_stale_mfa_mail()` searched by sender
+across all mail and flagged every matching Garmin passcode for deletion, with no UID
+boundary. So a login could quietly delete passcode messages from months earlier, and it
+ran after failed logins too, when no code had been consumed at all. The manifest said
+it removed "that one message", which was not true.
+
+Now bounded: the sweep takes the pre-login baseline and skips anything at or below it,
+so only passcode mail that arrived during this login attempt can be touched. A missing
+baseline sweeps nothing. The manifest states the bounded behaviour instead of promising
+a single message.
+
+This one is worth naming plainly. 2.0.4 fixed the mailbox being opened under `off`;
+this fixes what the mailbox code did when it *was* allowed to run. The first bug made a
+switch dishonest, the second made a permitted operation broader than described.
+
+**A login docstring claimed VPN routing that does not exist.** `login()` said "Traffic
+routes through NordVPN (Spain) for Garmin", a leftover from the upstream fork. It
+delegates straight to `_do_login`, which opens ordinary Garmin and IMAP connections over
+the host's own routing. Removed, and the docstring now says what actually happens. A
+comment promising an anonymity property the code does not provide is worse than no
+comment, because it invites someone to rely on it.
+
+**Two findings cited our own prose.** The "Credential Access" pair no longer pointed at
+`references/mcp_setup.md` but at the CHANGELOG entry quoting that file's setup step, and
+at `install.sh` telling users to put credentials in a gitignored environment file. Both
+were descriptions of a problem rather than the problem, but a scanner cannot tell the
+difference and neither can a hurried reader. Reworded so neither document reproduces a
+credential-handling command. The literal `.env` copy instruction is now referenced, not
+quoted.
+
+**The caching warning is now at the instruction itself.** The Privacy Note had it, but
+the `--output` example still said only "save to specific file". That line now says what
+it does: writes a durable copy of sleep, heart rate, HRV, stress, Body Battery and
+activity records, picked up by whatever backs up that directory.
+
 ## v2.0.7 (2026-12-01)
 
 ### Removed a reference page that documented someone else's repository
@@ -10,7 +51,7 @@ skill at all: it documented a separate Node.js MCP server at
 authentication steps.
 
 Both "Credential Access" findings in the 2.0.5 audit cited it, because the page includes
-`cp .env.example .env` followed by "edit .env with your credentials". That is an ordinary
+an environment-file setup step, followed by an instruction to put credentials in it. That is an ordinary
 setup instruction for a different project, but inside this skill's reference folder it
 reads as this skill telling an agent to handle credential files, and no reader can be
 expected to notice the repository switch mid-page.

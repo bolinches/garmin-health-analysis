@@ -1,7 +1,7 @@
 ---
 name: garmin-health-analysis
-description: Actively maintained fork of eversonl's original, which stopped at 1.2.2. Adds the Garmin calendar (races, events, naps, weigh-ins), Jet Lag Adviser trips (create, replace, delete, confirmation-gated), and ten extra metric tables (training status, fitness age, intensity minutes, morning readiness, hydration, hill score, calories, lactate threshold, training load balance). Talk to your Garmin data naturally, about sleep, HRV, Body Battery, or your heart rate at any time. Downloads FIT/GPX, generates interactive dashboards. Optional unattended re-login can read a Garmin passcode from your mailbox over IMAP, and removes that one message afterwards; this is off unless you configure it, and GARMIN_MFA_MODE=off disables all mailbox access.
-version: 2.0.7
+description: Actively maintained fork of eversonl's original, which stopped at 1.2.2. Adds the Garmin calendar (races, events, naps, weigh-ins), Jet Lag Adviser trips (create, replace, delete, confirmation-gated), and ten extra metric tables (training status, fitness age, intensity minutes, morning readiness, hydration, hill score, calories, lactate threshold, training load balance). Talk to your Garmin data naturally, about sleep, HRV, Body Battery, or your heart rate at any time. Downloads FIT/GPX, generates interactive dashboards. Optional unattended re-login can read a Garmin passcode from your mailbox over IMAP and then remove the Garmin passcode messages that arrived since the login began, and only those; this is off unless you configure it, and GARMIN_MFA_MODE=off disables all mailbox access.
+version: 2.0.8
 author: EversonL, bolinches
 homepage: https://github.com/bolinches/garmin-health-analysis
 metadata: {"clawdbot":{"emoji":"⌚","requires":{"env":["GARMIN_EMAIL","GARMIN_PASSWORD"]},"install":[{"id":"garminconnect","kind":"python","package":"garminconnect>=0.3.18","label":"Install garminconnect (pip)"},{"id":"fitparse","kind":"python","package":"fitparse","label":"Install fitparse (pip)"},{"id":"gpxpy","kind":"python","package":"gpxpy","label":"Install gpxpy (pip)"}]}}
@@ -52,7 +52,7 @@ The upstream project maintains a separate Node.js MCP server for standard Claude
 Desktop at `github.com/eversonl/garmin-health-mcp-server`. It is a different codebase
 with its own setup, and nothing in this skill requires it. It used to have a page here,
 which was removed because it documented another repository's install steps, including a
-`cp .env.example .env` credential pattern that does not belong in this skill's docs.
+credential-setup pattern that does not belong in this skill's docs.
 
 ---
 
@@ -343,6 +343,12 @@ python3 scripts/garmin_chart.py activities --days 30
 python3 scripts/garmin_chart.py dashboard --days 30
 
 # Save to specific file
+#
+# This writes a durable copy of your health data to disk: sleep, heart rate, HRV,
+# stress, Body Battery and activity records, in a file that outlives the query and
+# is picked up by anything that backs up that directory. Choose the path
+# deliberately, and treat the result as personal health information rather than as
+# a temporary artifact.
 python3 scripts/garmin_chart.py dashboard --days 90 --output ~/Desktop/garmin-health.html
 ```
 

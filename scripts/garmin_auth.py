@@ -422,7 +422,7 @@ def fetch_mfa_code(user=None, password=None, wait=MFA_WAIT, baseline=None):
     return None
 
 
-def delete_stale_mfa_mail(user=None, password=None):
+def delete_stale_mfa_mail(user=None, password=None, baseline=None):
     """Delete leftover Garmin passcode mails in the INBOX.
 
     Mirrors the myAir cleanup: fetch_mfa_code() returns as soon as it has a
@@ -436,6 +436,14 @@ def delete_stale_mfa_mail(user=None, password=None):
         return 0
     removed = 0
     touched = []
+
+    # BOUNDED BY BASELINE. Only passcode mail that arrived during THIS login
+    # attempt may be cleaned up. Without this the sweep walked the whole INBOX,
+    # flagged every historical Garmin passcode as deleted and expunged them,
+    # which is a destructive act nobody asked for on mail from months ago.
+    # A missing baseline means we cannot tell old from new, so nothing is swept.
+    if baseline is None:
+        return 0
     try:
         M = _imap_connect(user, password)
         try:
@@ -447,6 +455,11 @@ def delete_stale_mfa_mail(user=None, password=None):
             typ, data = M.uid("SEARCH", None, "FROM", '"garmin"')
             candidates = data[0].split() if data and data[0] else []
             for uid in candidates:
+                try:
+                    if int(uid) <= baseline:
+                        continue
+                except (TypeError, ValueError):
+                    continue
                 typ, d = M.uid("FETCH", uid, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])")
                 if not d or d[0] is None:
                     continue
@@ -674,7 +687,11 @@ def _do_login(email, password):
         # switch is a lie.
         if _mfa_mode() in ("auto", "email"):
             try:
-                swept = delete_stale_mfa_mail()
+                # Pass the baseline so the sweep cannot reach historical mail.
+                # mfa_mark is None when the mailbox was unavailable before the
+                # login, in which case delete_stale_mfa_mail() returns 0 rather
+                # than walking the INBOX.
+                swept = delete_stale_mfa_mail(baseline=mfa_mark)
                 if swept:
                     print(f"🧹 Removed {swept} leftover Garmin passcode mail(s).",
                           file=sys.stderr)
@@ -683,7 +700,14 @@ def _do_login(email, password):
 
 
 def login(email, password):
-    """Perform login. Traffic routes through NordVPN (Spain) for Garmin."""
+    """Perform login and store the resulting tokens.
+
+    Opens ordinary Garmin and IMAP connections using this host's own network
+    routing. There is no proxy or VPN wrapper: an earlier fork's docstring
+    claimed NordVPN routing through Spain, which was never true of this code and
+    has been removed. If you need a specific egress route, provide it at the
+    network layer.
+    """
     email, password = resolve_credentials(email, password)
     if not email or not password:
         print("❌ Email and password required", file=sys.stderr)
