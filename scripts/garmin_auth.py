@@ -617,13 +617,20 @@ def _do_login(email, password):
         # resend that lands after the code was accepted, or a passcode from an
         # abandoned attempt, would otherwise sit in the INBOX indefinitely.
         # Only Garmin passcode mail is matched; sign-in alerts are untouched.
-        try:
-            swept = delete_stale_mfa_mail()
-            if swept:
-                print(f"🧹 Removed {swept} leftover Garmin passcode mail(s).",
-                      file=sys.stderr)
-        except Exception as e:
-            print(f"WARNING: passcode sweep failed ({e})", file=sys.stderr)
+        #
+        # GATED ON MODE. Without this check the sweep ran on every login even
+        # when GARMIN_MFA_MODE=off, so a user who had explicitly disabled mail
+        # access still had their mailbox opened and messages deleted. The ClawHub
+        # audit of 2.0.3 caught exactly that. If "off" does not mean off, the
+        # switch is a lie.
+        if _mfa_mode() in ("auto", "email"):
+            try:
+                swept = delete_stale_mfa_mail()
+                if swept:
+                    print(f"🧹 Removed {swept} leftover Garmin passcode mail(s).",
+                          file=sys.stderr)
+            except Exception as e:
+                print(f"WARNING: passcode sweep failed ({e})", file=sys.stderr)
 
 
 def login(email, password):

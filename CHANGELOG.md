@@ -1,5 +1,28 @@
 # Changelog
 
+## v2.0.4 (2026-12-01)
+
+### GARMIN_MFA_MODE=off now really means off
+
+**Bug in 2.0.3, found by the ClawHub audit of that release.** The login path has a
+`finally` block that sweeps leftover Garmin passcode mail out of the INBOX after every
+login attempt, successful or not, so a duplicate or late passcode does not sit there
+indefinitely. In 2.0.3 that sweep called the mailbox unconditionally.
+
+The result was that `GARMIN_MFA_MODE=off` did not turn mail access off. A user who had
+explicitly disabled it never had a passcode *read*, but the mailbox was still opened
+and messages were still deleted on each login. The mode documented as "never read mail
+and never prompt" was doing both halves of one and half of the other. A switch that
+silently keeps half the behaviour it promises to stop is worse than no switch.
+
+The sweep is now gated on the same mode check as the read path, so `off` and `stdin`
+never open a mailbox at all. Verified: with `off` the sweep function is called zero
+times; with `auto` and `email` it is called once.
+
+Not a regression in data safety: the sweep has removed only Garmin passcode mail by UID
+since 1.7.3, never a mailbox-wide expunge. The defect was the trigger condition, not the
+scope of the delete.
+
 ## v2.0.3 (2026-12-01)
 
 ### Credentials can no longer be read from a file in the repository
