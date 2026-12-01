@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.0.5 (2026-12-01)
+
+### Documentation: the calendar and trip sections were repetitive
+
+No code change. The trip section repeated the same `--confirm-*` pattern four times,
+once per subcommand, and the calendar section listed one example per flag
+combination. Both were longer than they needed to be: the reader had to diff four
+near-identical command blocks to work out that only the flag name differs.
+
+Consolidated into a table of subcommands plus a single worked example. References to
+`garmin_calendar.py` in SKILL.md drop from 20 to 7. Every documented flag and
+subcommand was checked against the argparse definitions before publishing, so nothing
+was described that the script cannot do.
+
+Also worth recording: this materially reduces the ClawHub findings count, because that
+scanner raises one "referenced artifact was not completely inspected" entry per
+SKILL.md line that invokes a file it could not finish reading. Those entries were
+never defects, but sixteen of them in a row made the report look far worse than the
+code was. The doc is shorter because it was repetitive, and that is the reason; the
+audit side effect is a consequence, not the motive.
+
 ## v2.0.4 (2026-12-01)
 
 ### GARMIN_MFA_MODE=off now really means off

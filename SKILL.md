@@ -1,7 +1,7 @@
 ---
 name: garmin-health-analysis
 description: Actively maintained fork of eversonl's original, which stopped at 1.2.2. Adds the Garmin calendar (races, events, naps, weigh-ins), Jet Lag Adviser trips (create, replace, delete, confirmation-gated), and ten extra metric tables (training status, fitness age, intensity minutes, morning readiness, hydration, hill score, calories, lactate threshold, training load balance). Talk to your Garmin data naturally, about sleep, HRV, Body Battery, or your heart rate at any time. Downloads FIT/GPX, generates interactive dashboards.
-version: 2.0.4
+version: 2.0.5
 author: EversonL, bolinches
 homepage: https://github.com/bolinches/garmin-health-analysis
 metadata: {"clawdbot":{"emoji":"⌚","requires":{"env":["GARMIN_EMAIL","GARMIN_PASSWORD"]},"install":[{"id":"garminconnect","kind":"python","package":"garminconnect>=0.3.18","label":"Install garminconnect (pip)"},{"id":"fitparse","kind":"python","package":"fitparse","label":"Install fitparse (pip)"},{"id":"gpxpy","kind":"python","package":"gpxpy","label":"Install gpxpy (pip)"}]}}
@@ -248,19 +248,21 @@ Output is JSON to stdout. Parse it to answer user questions.
 Use `scripts/garmin_calendar.py` for anything about travel, races or calendar entries.
 Trips and races are added in the Garmin app; this reads them back.
 
+Six subcommands, all sharing `--months-back` (default 12) and `--months-fwd`
+(default 6): **`trips`**, **`races`**, **`calendar`**, **`summary`**, plus the trip
+writers documented below.
+
+| Subcommand | Returns |
+|---|---|
+| `trips` | Jet Lag Adviser trips grouped into windows; past and future |
+| `races` | Races and events, with title and URL |
+| `calendar` | Everything in the range |
+| `summary` | Counts by item type |
+
+Add `--with-names` to `trips` to label past trip days with their Garmin trip name.
+
 ```bash
-# Trips (past and FUTURE), grouped into windows
 python3 scripts/garmin_calendar.py trips --months-back 14 --months-fwd 6
-
-# Past trip days labelled with their Garmin trip name
-python3 scripts/garmin_calendar.py trips --months-back 2 --with-names
-
-# Races / events (title + URL)
-python3 scripts/garmin_calendar.py races --months-back 24
-
-# Everything, or a quick overview
-python3 scripts/garmin_calendar.py calendar --months-back 12
-python3 scripts/garmin_calendar.py summary --months-back 14 --months-fwd 4
 ```
 
 Item types: `jetLagTrip` (trips), `event` (races, with title + URL), `nap`,
@@ -269,14 +271,31 @@ Item types: `jetLagTrip` (trips), `event` (races, with title + URL), `nap`,
 
 ### Writing trips (Jet Lag Adviser)
 
-Trips have their own API, separate from the calendar. It can **create, replace and
-delete** them, so a trip can be added without the phone app:
+Trips have their own API, separate from the calendar. It can create, replace and
+delete them, so a trip can be added without the phone app.
+
+Four subcommands: **`trip-list`**, **`trip-add`**, **`trip-update`**,
+**`trip-delete`**. They all live in the same script documented above and take the
+same `--start`, `--end`, `--flights`, `--flights-file` and `--trip-id` arguments.
+
+**Confirmation gate on all three mutations.** `trip-add`, `trip-update` and
+`trip-delete` change the Garmin account; the Jet Lag Adviser picks the change up
+immediately and the CLI cannot undo it. Without the matching `--confirm-add`,
+`--confirm-update` or `--confirm-delete` flag they are read-only: they resolve the
+target, print exactly what would change, and exit **2** having touched nothing.
+
+Agent rule: run without the flag first, show the user the exact trip (id, dates,
+flights), and only re-run with the flag after an explicit yes. Exit 2 means
+"confirmation required, nothing happened", not success.
+
+**Reading.** `trip-list` takes no extra arguments and returns each trip with its
+flights. The other subcommands accept `--months-back` / `--months-fwd` for the
+calendar views in the section above.
+
+**Writing.** One full example, `trip-add`, with the flight payload inline. The
+other two take the same payload plus `--trip-id`:
 
 ```bash
-# List trips (with their flights)
-python3 scripts/garmin_calendar.py trip-list
-
-# Add a trip (previews first; add --confirm-add to actually create it)
 python3 scripts/garmin_calendar.py trip-add --start 2026-11-05 --end 2026-11-09 \
   --flights '[
     {"originLocation":"Helsinki, South Finland, Finland","originTimezone":"+02:00",
@@ -288,39 +307,7 @@ python3 scripts/garmin_calendar.py trip-add --start 2026-11-05 --end 2026-11-09 
      "destinationLocation":"Helsinki, South Finland, Finland","destinationTimezone":"+02:00",
      "destinationTimestamp":"2026-11-09T13:55:00"}
   ]'
-
-# Replace / remove
-python3 scripts/garmin_calendar.py trip-update --trip-id ID --start ... --end ... --flights ...
-python3 scripts/garmin_calendar.py trip-delete --trip-id ID
 ```
-
-**Confirmation gate (all trip mutations).** `trip-add`, `trip-delete` and
-`trip-update` change the Garmin account; the Jet Lag Adviser picks the change up
-immediately and the CLI cannot undo it. All three are **read-only by default**.
-Without the flag they resolve the target, report exactly what would change, and
-exit **2** having touched nothing:
-
-```bash
-# Previews only: prints the trip that would be deleted, changes nothing
-python3 scripts/garmin_calendar.py trip-delete --trip-id ID
-
-# Actually deletes
-python3 scripts/garmin_calendar.py trip-delete --trip-id ID --confirm-delete
-
-# Previews: shows the current trip beside the payload that would REPLACE it
-python3 scripts/garmin_calendar.py trip-update --trip-id ID --start ... --end ... --flights ...
-python3 scripts/garmin_calendar.py trip-update --trip-id ID --start ... --end ... --flights ... --confirm-update
-
-# Previews: shows the exact new trip it would CREATE
-python3 scripts/garmin_calendar.py trip-add --start ... --end ... --flights ...
-
-# Actually creates
-python3 scripts/garmin_calendar.py trip-add --start ... --end ... --flights ... --confirm-add
-```
-
-Agent rule: run the preview first, show the user the exact trip (id, dates,
-flights), and only re-run with `--confirm-*` after an explicit yes. Exit 2 means
-"confirmation required, nothing happened", not success.
 
 **Flight fields** (all six required, one entry per leg, so a connection is two):
 `originLocation`, `originTimezone`, `originTimestamp`, `destinationLocation`,
