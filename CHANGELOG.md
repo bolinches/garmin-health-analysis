@@ -1,5 +1,25 @@
 # Changelog
 
+## v2.0.7 (2026-12-01)
+
+### Removed a reference page that documented someone else's repository
+
+`references/mcp_setup.md` was inherited from the upstream fork. It did not describe this
+skill at all: it documented a separate Node.js MCP server at
+`github.com/eversonl/garmin-health-mcp-server`, with that project's clone, install and
+authentication steps.
+
+Both "Credential Access" findings in the 2.0.5 audit cited it, because the page includes
+`cp .env.example .env` followed by "edit .env with your credentials". That is an ordinary
+setup instruction for a different project, but inside this skill's reference folder it
+reads as this skill telling an agent to handle credential files, and no reader can be
+expected to notice the repository switch mid-page.
+
+Removed rather than rewritten. The page existed only to redirect people elsewhere, and a
+pointer to another project's install guide does not belong in this skill's references.
+SKILL.md now names the upstream MCP server in one sentence without reproducing its setup
+steps, and says plainly that it is a different codebase this skill does not need.
+
 ## v2.0.6 (2026-12-01)
 
 ### Four findings from the 2.0.5 audit, three of them real
