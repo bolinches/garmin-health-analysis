@@ -1,5 +1,36 @@
 # Changelog
 
+## v2.0.3 (2026-12-01)
+
+### Credentials can no longer be read from a file in the repository
+
+**Security fix.** Earlier versions read `config.json` from the repository root as the
+second credential source, ahead of environment variables. That file therefore invited
+exactly one mistake: putting a plaintext password into the working tree of a git repo.
+
+It happened. A `config.json` containing a real account password was committed on
+28 May 2026 and the repository is public. The file was untracked and gitignored on
+30 November, and the published release archives were never affected, but the blob
+stayed reachable in git history until 1 December, when it was purged from both remotes
+with `git filter-repo` and the affected account password was rotated.
+
+Deleting the file was not the fix. The defect was that the code looked for it. This
+release removes that path entirely:
+
+- the `CONFIG_FILE` constant is gone
+- `load_config()` is gone
+- `resolve_credentials()` reads only explicit arguments and `GARMIN_EMAIL` /
+  `GARMIN_PASSWORD`, typically from a gitignored `.env.garmin`
+- the missing-credentials message no longer suggests a file
+
+If the environment is not configured, login fails and says so rather than quietly
+reading a file that should not exist. Nothing in the repository tree can supply a
+credential any more.
+
+Also in this release, verified live after a password rotation: the full login chain
+still works end to end, including the emailed-passcode MFA path, and the passcode
+cleanup removes only Garmin passcode mail by UID.
+
 ## v2.0.2 (2026-12-01)
 
 ### MFA is now opt-in, and trip creation is gated

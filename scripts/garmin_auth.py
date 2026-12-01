@@ -48,7 +48,6 @@ except ImportError as e:
 # Both names point at the same directory, so no token migration is needed.
 TOKEN_DIR = Path.home() / ".openclaw" / "garmin"
 LEGACY_TOKEN_DIR = Path.home() / ".garminconnect"
-CONFIG_FILE = Path(__file__).parent.parent / "config.json"
 
 RETRY_SLEEP_SEC = 30          # seconds to wait before retrying a 429
 MAX_RETRIES = 1               # one retry after sleep seems fair
@@ -56,38 +55,26 @@ MAX_RETRIES = 1               # one retry after sleep seems fair
 
 # ── Config helpers ─────────────────────────────────────────────────────────
 
-def load_config():
-    """Load credentials from config.json next to this repo."""
-    if not CONFIG_FILE.exists():
-        return None
-    try:
-        with open(CONFIG_FILE) as f:
-            return json.load(f)
-    except Exception as e:
-        print(f"⚠️  Failed to load config: {e}", file=sys.stderr)
-        return None
-
-
 def resolve_credentials(email=None, password=None):
     """
     Resolve credentials with priority:
-      1. Explicit function args
-      2. config.json file
-      3. Environment variables GARMIN_EMAIL / GARMIN_PASSWORD
+      1. Explicit function arguments
+      2. GARMIN_EMAIL / GARMIN_PASSWORD from the environment, populated from a
+         gitignored .env.garmin beside the workspace root if present
     Returns (email, password) or (None, None).
+
+    A config.json inside the repository is intentionally NOT read. Credentials
+    never live in the repo tree: a plaintext credential file in the repo root is
+    one `git add` away from a public leak, and this repository has had exactly
+    that happen once. If the environment is not set the login fails and says so,
+    rather than quietly reading a file that should not exist.
     """
     if email and password:
         return email, password
 
-    config = load_config()
-    if config:
-        email = email or config.get("email")
-        password = password or config.get("password")
-
     email = email or os.getenv("GARMIN_EMAIL")
     password = password or os.getenv("GARMIN_PASSWORD")
     return email, password
-
 
 
 # -- MFA (2FA) at login ------------------------------------------------
@@ -753,8 +740,8 @@ def main():
             print("❌ Email and password required", file=sys.stderr)
             print("   Set via:", file=sys.stderr)
             print("   1. CLI: --email / --password", file=sys.stderr)
-            print("   2. File: config.json in repo root", file=sys.stderr)
-            print("   3. Env:  GARMIN_EMAIL / GARMIN_PASSWORD", file=sys.stderr)
+            print("   2. Env: GARMIN_EMAIL / GARMIN_PASSWORD,", file=sys.stderr)
+            print("      typically in a gitignored .env.garmin beside the workspace root", file=sys.stderr)
             sys.exit(1)
         success = login(email, password)
         sys.exit(0 if success else 1)
