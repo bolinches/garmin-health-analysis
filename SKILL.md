@@ -1,7 +1,7 @@
 ---
 name: garmin-health-analysis
 description: Actively maintained fork of eversonl's original, which stopped at 1.2.2. Adds the Garmin calendar (races, events, naps, weigh-ins), Jet Lag Adviser trips (create, replace, delete, confirmation-gated), and ten extra metric tables (training status, fitness age, intensity minutes, morning readiness, hydration, hill score, calories, lactate threshold, training load balance). Talk to your Garmin data naturally, about sleep, HRV, Body Battery, or your heart rate at any time. Downloads FIT/GPX, generates interactive dashboards.
-version: 1.7.6
+version: 2.0.2
 author: EversonL, bolinches
 homepage: https://github.com/bolinches/garmin-health-analysis
 metadata: {"clawdbot":{"emoji":"⌚","requires":{"env":["GARMIN_EMAIL","GARMIN_PASSWORD"]},"install":[{"id":"garminconnect","kind":"python","package":"garminconnect>=0.3.18","label":"Install garminconnect (pip)"},{"id":"fitparse","kind":"python","package":"fitparse","label":"Install fitparse (pip)"},{"id":"gpxpy","kind":"python","package":"gpxpy","label":"Install gpxpy (pip)"}]}}
@@ -276,7 +276,7 @@ delete** them, so a trip can be added without the phone app:
 # List trips (with their flights)
 python3 scripts/garmin_calendar.py trip-list
 
-# Add a trip
+# Add a trip (previews first; add --confirm-add to actually create it)
 python3 scripts/garmin_calendar.py trip-add --start 2026-11-05 --end 2026-11-09 \
   --flights '[
     {"originLocation":"Helsinki, South Finland, Finland","originTimezone":"+02:00",
@@ -294,10 +294,11 @@ python3 scripts/garmin_calendar.py trip-update --trip-id ID --start ... --end ..
 python3 scripts/garmin_calendar.py trip-delete --trip-id ID
 ```
 
-**Confirmation gate (destructive operations).** `trip-delete` and `trip-update`
-change the Garmin account and cannot be undone from here, so both are
-**read-only by default**. Without the flag they resolve the target, report
-exactly what would change, and exit **2** having touched nothing:
+**Confirmation gate (all trip mutations).** `trip-add`, `trip-delete` and
+`trip-update` change the Garmin account; the Jet Lag Adviser picks the change up
+immediately and the CLI cannot undo it. All three are **read-only by default**.
+Without the flag they resolve the target, report exactly what would change, and
+exit **2** having touched nothing:
 
 ```bash
 # Previews only: prints the trip that would be deleted, changes nothing
@@ -309,12 +310,17 @@ python3 scripts/garmin_calendar.py trip-delete --trip-id ID --confirm-delete
 # Previews: shows the current trip beside the payload that would REPLACE it
 python3 scripts/garmin_calendar.py trip-update --trip-id ID --start ... --end ... --flights ...
 python3 scripts/garmin_calendar.py trip-update --trip-id ID --start ... --end ... --flights ... --confirm-update
+
+# Previews: shows the exact new trip it would CREATE
+python3 scripts/garmin_calendar.py trip-add --start ... --end ... --flights ...
+
+# Actually creates
+python3 scripts/garmin_calendar.py trip-add --start ... --end ... --flights ... --confirm-add
 ```
 
 Agent rule: run the preview first, show the user the exact trip (id, dates,
 flights), and only re-run with `--confirm-*` after an explicit yes. Exit 2 means
-"confirmation required, nothing happened", not success. `trip-add` creates a new
-trip and is not gated.
+"confirmation required, nothing happened", not success.
 
 **Flight fields** (all six required, one entry per leg, so a connection is two):
 `originLocation`, `originTimezone`, `originTimestamp`, `destinationLocation`,

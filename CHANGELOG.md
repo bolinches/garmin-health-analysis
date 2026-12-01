@@ -1,5 +1,42 @@
 # Changelog
 
+## v2.0.2 (2026-12-01)
+
+### MFA is now opt-in, and trip creation is gated
+
+Two changes, both prompted by the ClawHub security audit of 2.0.1. The audit's one
+substantive finding in 2.0.1 was already fixed in that release (UID-scoped expunge).
+What remained was a fair objection to the shape of the capability, not to a bug.
+
+**`GARMIN_MFA_MODE` makes the mailbox path a choice.** Previously any credential login
+that hit a Garmin second factor would read the passcode from IMAP. Reading a mailbox
+requires credentials far broader than a health skill needs, so that should never have
+been automatic. The modes are `auto` (default), `email`, `stdin` and `off`. With `off`
+the skill never opens a mailbox at all and a challenged login fails loudly instead. With
+the mailbox not configured, the mailbox is never opened either, because the login path
+only snapshots it when mail is an allowed source.
+
+Also added `GARMIN_MFA_CODE`, a one-shot code the caller exports before a manual login.
+For a one-off re-authentication that is the cleanest route: no stored mailbox
+credentials, no polling, one run.
+
+**No authenticator-app (TOTP) support, deliberately.** Garmin's two-step verification
+offers SMS and e-mail only; there is no authenticator option on the account. An
+earlier draft of this release implemented TOTP and it was removed once that was
+established: shipping a mode the service cannot satisfy would be a promise we cannot
+keep. `GARMIN_MFA_MODE=totp` is accepted but warns and falls back to `auto`, so an old
+environment file does not break a login.
+
+**`trip-add` now requires `--confirm-add`.** The manifest has described trip mutations
+as confirmation-gated since 1.6.0, but only `trip-delete` and `trip-update` enforced it.
+Creating a trip writes to the Garmin account and the Jet Lag Adviser begins using it
+immediately, so it was the one ungated mutation. It now previews the exact payload and
+changes nothing unless `--confirm-add` is passed, matching the other two.
+
+Behaviour for existing users: nothing breaks. A stored refresh token keeps working
+unchanged, and the default `auto` mode behaves as before when mailbox credentials are
+configured. The difference is that the mailbox is now a choice rather than an assumption.
+
 ## v1.7.6 (2026-11-30)
 
 ### Security fix: Garmin MFA cleanup no longer expunges the whole mailbox

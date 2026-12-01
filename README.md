@@ -41,13 +41,30 @@ default**: they preview the change and exit 2, and only act when passed
 
 ### Optional: unattended re-login with email 2FA
 
-If Garmin challenges a fresh credential login with an emailed passcode and you want
-re-login to work without a human, point the script at the mailbox that receives it.
-Normal token renewal (`grant_type=refresh_token`) never touches MFA, so this is only
-needed when a stored token dies.
+If Garmin challenges a fresh credential login with a second factor and you want re-login
+to work without a human, tell the script how to answer it. Normal token renewal
+(`grant_type=refresh_token`) never touches MFA, so this matters only when a stored token
+dies.
 
-Everything here is deployment-specific, so it lives in environment variables or a
-gitignored `.env.garmin` file beside the workspace root, never in the source:
+**Garmin's two-step verification offers SMS and e-mail only. There is no authenticator-app
+/ TOTP option on the account, so this skill does not implement one.** The practical
+second factor for an unattended run is the emailed passcode.
+
+Choose the source with `GARMIN_MFA_MODE`:
+
+| Mode | Behaviour |
+|---|---|
+| `auto` (default) | `GARMIN_MFA_CODE` if set, else the mailbox if credentials are configured, else an interactive prompt |
+| `email` | mailbox passcode only |
+| `stdin` | prompt on the terminal |
+| `off` | never read mail, never prompt; a challenged login fails loudly |
+
+`GARMIN_MFA_CODE` accepts a one-shot code, which is the cleanest option for a manual
+re-login: export it and run the login once.
+
+Mailbox settings, used only when the mailbox is the chosen source. Everything here is
+deployment-specific, so it lives in environment variables or a gitignored `.env.garmin`
+file beside the workspace root, never in the source:
 
 | Variable | Meaning |
 |---|---|
@@ -56,8 +73,9 @@ gitignored `.env.garmin` file beside the workspace root, never in the source:
 | `GARMIN_IMAP_USER` / `GARMIN_IMAP_PASSWORD` | explicit mailbox credentials |
 | `GARMIN_IMAP_ACCOUNT` | which himalaya account holds the Garmin address, if credentials come from himalaya |
 
-With `GARMIN_IMAP_HOST` unset, an interactive login still works and the unattended
-path raises a clear error rather than failing obscurely.
+With `GARMIN_MFA_MODE=off`, or with no mailbox configured, the skill never opens a
+mailbox at all. When the mailbox is in use, exactly one message is removed after its code
+is read, identified by UID, never a mailbox-wide expunge.
 
 Full setup guide in [SKILL.md](SKILL.md).
 

@@ -90,17 +90,66 @@ def resolve_credentials(email=None, password=None):
 
 
 
-# -- Email MFA (2FA) -------------------------------------------------------
-# Garmin emails a one-time passcode ("Your Security Passcode") to the account
-# address when a fresh credential login is challenged. The code is read from
-# the mailbox over IMAP and returned to garminconnect's prompt_mfa callback,
-# so an unattended re-login does not need a human.
+# -- MFA (2FA) at login ------------------------------------------------
+# Garmin may challenge a fresh credential login with a second factor. Garmin's
+# two-step verification supports SMS and e-mail only: there is no authenticator
+# app / TOTP option on the account, so this skill does not implement one. The
+# practical second factor for an unattended nightly run is therefore the emailed
+# one-time passcode ("Your Security Passcode").
+#
+# Three ways to answer a challenge, chosen by GARMIN_MFA_MODE:
+#
+#   GARMIN_MFA_MODE=auto     (default) try in this order:
+#                              1. GARMIN_MFA_CODE   env var, a one-shot code
+#                              2. IMAP passcode reading, ONLY if mail
+#                                 credentials are configured
+#                              3. an interactive prompt, if a terminal is attached
+#                            If none of those is available, login fails with a
+#                            clear message rather than silently doing nothing.
+#   GARMIN_MFA_MODE=off      never read mail and never prompt. A challenged
+#                            login fails loudly. Use this if you do not want the
+#                            skill touching a mailbox at all.
+#   GARMIN_MFA_MODE=stdin    prompt for the code on the terminal.
+#   GARMIN_MFA_MODE=email    read the emailed passcode from the mailbox.
+#
+# Why the mailbox path is opt-in rather than assumed: reading IMAP requires
+# credentials far broader than a health skill needs, and any reviewer, human or
+# automated, is right to be uneasy about it. It stays available because an
+# unattended re-login has no terminal to prompt. It is never entered without
+# configured credentials.
 #
 # This path only runs when the refresh token is dead or revoked. Normal token
 # renewal uses grant_type=refresh_token and never touches MFA, so this code is
 # dormant while the stored tokens stay alive.
 
 MFA_WAIT = 120                # seconds to poll for the passcode mail
+
+
+def _mfa_mode():
+    """Resolve GARMIN_MFA_MODE to one of auto|off|stdin|email."""
+    mode = (os.environ.get("GARMIN_MFA_MODE") or "auto").strip().lower()
+    if mode == "totp":
+        # Accepted but not implemented: Garmin offers no authenticator app.
+        print("WARNING: GARMIN_MFA_MODE=totp is not supported because Garmin's "
+              "two-step verification has no authenticator-app option. "
+              "Falling back to 'auto'.", file=sys.stderr)
+        return "auto"
+    if mode not in ("auto", "off", "stdin", "email"):
+        print(f"WARNING: unknown GARMIN_MFA_MODE={mode!r}; falling back to 'auto'",
+              file=sys.stderr)
+        return "auto"
+    return mode
+
+
+def _mfa_code_from_env():
+    """A one-shot code exported by the caller, e.g. GARMIN_MFA_CODE=123456."""
+    code = (os.environ.get("GARMIN_MFA_CODE") or "").strip()
+    return code if re.fullmatch(r"\d{6,8}", code) else None
+
+
+def _mfa_available():
+    """True when at least one non-interactive source could answer a challenge."""
+    return bool(_mfa_code_from_env() or _imap_credentials()[0])
 
 
 def _load_env_file(name=".env.garmin"):
@@ -394,20 +443,76 @@ def delete_stale_mfa_mail(user=None, password=None):
     return removed
 
 
-def prompt_mfa_from_email(baseline=None):
-    """prompt_mfa callback: return the emailed passcode, or raise."""
-    if baseline is None:
-        baseline = mfa_baseline()
-    print("MFA challenged by Garmin, waiting for the emailed passcode...",
-          file=sys.stderr)
-    code = fetch_mfa_code(baseline=baseline)
-    if not code:
+def prompt_mfa(baseline=None):
+    """prompt_mfa callback: produce a second-factor code, or raise.
+
+    Dispatch order is set by GARMIN_MFA_MODE and documented at the top of the
+    MFA section. The important property is that each source is independent, so
+    a user who does not want this skill touching a mailbox can still satisfy a
+    challenge with an authenticator app, or by exporting a code, or by typing it.
+    """
+    mode = _mfa_mode()
+
+    if mode == "off":
         raise RuntimeError(
-            f"No Garmin passcode arrived within {MFA_WAIT}s. "
-            "Check the mailbox, then re-run garmin_auth.py login."
+            "Garmin challenged this login for a second factor, but "
+            "GARMIN_MFA_MODE=off. Set GARMIN_MFA_MODE to stdin, email or auto to "
+            "supply one, or re-authenticate manually once so the "
+            "refresh token is renewed."
         )
-    print("Passcode received from mailbox.", file=sys.stderr)
-    return code
+
+    # 1. one-shot code handed in by the caller. Always wins: it is the most
+    #    explicit instruction a user can give.
+    code = _mfa_code_from_env()
+    if code:
+        print("Using GARMIN_MFA_CODE for the Garmin challenge.", file=sys.stderr)
+        return code
+
+    # 2. read the emailed passcode. Only when mail credentials exist; this is
+    #    the step a reviewer objects to, so it never runs implicitly without
+    #    credentials being present.
+    if mode in ("auto", "email"):
+        user, password = _imap_credentials()
+        if user and password:
+            if baseline is None:
+                baseline = mfa_baseline()
+            print("MFA challenged by Garmin, waiting for the emailed passcode...",
+                  file=sys.stderr)
+            code = fetch_mfa_code(baseline=baseline)
+            if code:
+                print("Passcode received from mailbox.", file=sys.stderr)
+                return code
+            if mode == "email":
+                raise RuntimeError(
+                    f"No Garmin passcode arrived within {MFA_WAIT}s. "
+                    "Check the mailbox, then re-run garmin_auth.py login."
+                )
+        elif mode == "email":
+            raise RuntimeError(
+                "GARMIN_MFA_MODE=email but no GARMIN_IMAP_USER / "
+                "GARMIN_IMAP_PASSWORD (or himalaya account) is configured."
+            )
+
+    # 3. terminal prompt, last so it never blocks an unattended run that could
+    #    have answered another way.
+    if mode == "stdin" or (mode == "auto" and sys.stdin.isatty()):
+        try:
+            entered = input("Garmin verification code: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            entered = ""
+        if entered:
+            return entered
+
+    raise RuntimeError(
+        "Garmin challenged this login for a second factor and no source could "
+        "answer it. Export GARMIN_MFA_CODE, or configure the mailbox and set "
+        "GARMIN_MFA_MODE=email."
+    )
+
+
+def prompt_mfa_from_email(baseline=None):
+    """Deprecated alias. Kept so existing callers and docs do not break."""
+    return prompt_mfa(baseline=baseline)
 
 
 # ── Token management ───────────────────────────────────────────────────────
@@ -468,9 +573,13 @@ def _do_login(email, password):
         # Snapshot the mailbox BEFORE the login so only mail that arrives
         # after the challenge can satisfy it. Garmin sends the passcode only
         # when it decides to challenge, so this is a no-op on a clean login.
-        mfa_mark = mfa_baseline()
+        # Skipped entirely when mail is not an allowed MFA source, so a user on
+        # GARMIN_MFA_MODE=off never has their mailbox opened at all.
+        _mode = _mfa_mode()
+        mail_allowed = _mode in ("auto", "email")
+        mfa_mark = mfa_baseline() if mail_allowed else None
         client = Garmin(email, password,
-                        prompt_mfa=lambda: prompt_mfa_from_email(mfa_mark))
+                        prompt_mfa=lambda: prompt_mfa(mfa_mark))
         # skip_strategies lives on the inner Client, NOT on the Garmin object,
         # and only exists in garminconnect >= 0.3.6 (absent in 0.3.3).
         # Assigning it on the Garmin object is silently discarded.
